@@ -144,6 +144,10 @@ export function Entrance({ api }: { api: GameApi }) {
           </>
         )}
 
+        <p className="privacy-link">
+          <a href="https://mjp-three.vercel.app/en/privacy/">Privacy</a>
+        </p>
+
         {!api.connected && <div className="notice">Connecting to the server…</div>}
         {(problem ?? api.error) && <div className="notice">{problem ?? api.error}</div>}
       </div>
