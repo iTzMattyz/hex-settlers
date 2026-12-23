@@ -1,151 +1,95 @@
 # Hex Settlers
 
-A settlement-building strategy board game, playable in the browser with friends over the
-network — 2 to 4 players, a painted 2D board or an animated 3D one, and a server
-that enforces every rule.
+A board game about building settlements and trading, for 2 to 4 players. You play
+in the browser, against two bots or with friends.
+
+Play it here: [hex-settlers-xdca.onrender.com](https://hex-settlers-xdca.onrender.com/).
+It is on a free server, so the first load can take a minute.
 
 ![A game in progress on the 3D board](docs/screenshot.jpg)
 
-## Features
+To play with friends, one person picks **Play with friends** and shares the
+four-letter code. If you refresh or lose the connection, you get your seat and
+your cards back.
 
-- Complete base-game rules: setup draft, robber, trading, all development cards,
-  longest road, largest army, ten points to win
-- Play alone against two bots, or with friends
-- Real-time multiplayer over Socket.IO with four-letter room codes
-- 3D board (three.js / react-three-fiber) with a 2D SVG fallback, switchable in-game
-- Reconnect by token: refresh or drop and you keep your seat and hand
-- Games persist to disk, so a server restart doesn't end them
-- Server-authoritative: the client can only offer moves the server says are legal
+There is a 3D board and a 2D one, and you can switch between them during the game.
 
-## Getting started
+## Running it
 
-Requires Node.js 22.12+.
+You need Node.js 22.12 or later.
 
 ```bash
 npm install
 npm run dev          # client on :5173, server on :3001
 ```
 
-Pick **Play against bots** to start a game on your own. To play with other people,
-one player picks **Play with friends**, then shares the
-four-letter code. Everyone else joins with it. Two to four players.
+`npm run dev` also makes the game reachable from other devices on your network. If
+you don't want that, remove `--host` from `dev:client` in `package.json`.
 
 ```bash
-npm test             # 74 tests: rules, board generation, rooms, sockets, rendering
-npm run simulate     # play a whole game bot-vs-bot and narrate it
-npm run build        # type-check + bundle the client
-npm start            # one process serving the built client and the sockets
+npm test             # 74 tests: rules, board, rooms, sockets, rendering
+npm run simulate     # bots play a whole game and the moves are printed
+npm run build        # type-check and bundle the client
+npm start            # serves the built client and the sockets
 ```
 
-`npm run simulate -- <seed> <players>` replays the same game every time for a
-given seed. It is the quickest way to see whether a change to the rules broke
-something: it prints the play-by-play, the final scoreboard, and checks that no
-resource or development card was conjured up or lost along the way.
+`npm run simulate -- <seed> <players>` plays the same game every time for the same
+seed. It also checks that no resource or development card appears or disappears,
+so it is a quick way to test a change to the rules.
 
-## How it is put together
+## Rules covered
 
-**The server decides everything.** One pure reducer in `shared/rules.ts` is the
-only implementation of the rules. The server runs it and sends each player a
-*redacted* view of the game plus the exact list of moves they may legally make
-right now. The browser renders that list and nothing else, so it cannot show an
-illegal move, cannot drift out of sync, and cannot cheat by sending a crafted
-message — the server re-checks every action regardless.
+- Setup in snake order, with resources from the second settlement
+- Production, including what happens when the bank runs out
+- The robber: discarding above seven cards, and stealing
+- Roads, settlements and cities, with a limited number of pieces
+- All five development cards, one per turn and never on the turn you buy them
+- Harbours at 2:1 and 3:1, and trading with the bank and other players
+- Longest road and largest army, which you can also lose
+- Ten points to win, with victory point cards kept hidden
+
+## How it works
+
+The server decides everything. The rules are in one place, `shared/rules.ts`. The
+server sends each player only what they are allowed to see, plus the list of moves
+they can make. The browser shows that list, and the server checks every move again
+when it arrives.
 
 ```
-shared/     the whole game, pure TypeScript, no DOM and no node
-  layout.ts   hex/vertex/edge graph, derived rather than hand-listed
-  scenario.ts the board recipe (terrain supply, tokens, harbours)
-  setup.ts    shuffling and balanced board generation
-  rules.ts    applyAction() + legalMoves()  <- the rules live here and nowhere else
-  redact.ts   full state -> what one player is allowed to see
-  rng.ts      seeded PRNG, so every transition is reproducible
-server/     socket.io rooms, seat assignment, reconnect by token
-              rooms.ts holds every game in one in-memory Map keyed by room code
-src/        React client
-  board/      the painted SVG board (the 2D view, and the fallback without WebGL)
-    terrain.tsx   the artwork for each terrain
-    pieces.tsx    tiles, chits, houses, roads, the robber, harbours
-  board3d/    the 3D board (three.js via react-three-fiber), loaded lazily
-    Board3D.tsx   canvas, lights, camera limits, win-screen orbit
-    Tiles.tsx     bevelled tiles, chits, the wooden frame; glow on production
-    Decor.tsx     instanced low-poly scenery per terrain, swaying in the wind
-    Pieces.tsx    settlements, cities, roads and robber, with their animations
-    Dice.tsx      the thrown dice   Spots.tsx  clickable legal-move markers
-    Harbours.tsx  jetties out to docks in the water, signs, moored boats
-    anim.ts       easing and the opening sequence, all timed off the canvas clock
-  fx/         events.ts turns two consecutive views into "what just happened"
+shared/       the game itself, plain TypeScript
+  layout.ts   the hexes, corners and edges
+  scenario.ts terrain, number tokens and harbours
+  setup.ts    shuffling and board generation
+  rules.ts    applyAction() and legalMoves()
+  redact.ts   hides what a player should not see
+  rng.ts      seeded random numbers
+  bot.ts      the bots
+server/       rooms, seats and reconnecting
+src/          the React client
+  board/      the 2D board, drawn as SVG
+  board3d/    the 3D board, with three.js
+  fx/         works out what just happened, for the animations
+  ui/         lobby, hand, trades and the rest of the interface
+  net/        connection to the server
 ```
 
-The 3D board takes exactly the same props as the SVG one and only ever offers
-the legal moves the server listed. Animations are derived on the client by
-comparing each view with the previous one; the server sends no extra events.
-Players can switch between 2D and 3D from the top bar, and anyone with
-`prefers-reduced-motion` gets the state changes without the motion.
+**Board.** A corner is identified by the three hexes that touch it, and an edge by
+its two corners. That gives 19 hexes, 54 corners and 72 edges with no duplicates.
+It also keeps the rules simple. You can't build next to an occupied corner, and the
+longest road is a search that stops at another player's building.
 
-### The board graph
+**2D and 3D.** Both boards get the same data. The 2D one is also used when the
+browser has no WebGL. Animations come from comparing the new state with the previous
+one, and they are turned off if your system asks for reduced motion.
 
-Hexes are axial coordinates within distance 2 of the origin. A vertex is
-identified by the sorted triple of hexes touching it, and an edge by the sorted
-pair of its vertices, so both sets come out canonical and de-duplicated: exactly
-19 hexes, 54 vertices, 72 edges, with the coastline walkable as a 30-edge ring.
+**Reconnecting.** Each seat has a secret token, saved in `sessionStorage`. That way
+a second tab gets its own seat instead of taking the first one, which helps when you
+try the game alone. The tokens are also kept in `localStorage`, so you can resume a
+game after closing the tab.
 
-That graph makes the rules that implementations usually get wrong fall out
-directly. The distance rule is "no neighbouring vertex is occupied". Longest
-road is a depth-first walk that refuses to pass *through* a vertex holding an
-opponent's building, which is exactly how a road gets broken.
-
-### What the rules cover
-
-Snake-draft setup with the second settlement paying out; rolling and production
-with the bank-shortage rule; the robber, discarding down to half above seven
-cards, and stealing; roads, settlements and cities with piece limits; all five
-development cards, one per turn and never on the turn it was bought; harbours at
-2:1 and 3:1; bank and player trading with offers and counter-responses; longest
-road and largest army including losing them; hidden victory point cards; ten
-points to win.
-
-### Reconnecting
-
-Each seat gets a secret token kept in `sessionStorage`. Refreshing the page puts
-that player back in their seat with their hand intact. It is `sessionStorage`
-rather than `localStorage` on purpose: a second tab then gets its own seat
-instead of stealing the first one's, which is how most people try the game out.
-
-### The board
-
-Everything is drawn as SVG, no image assets. Two rules keep it from looking like
-clipart. Light always comes from the upper left, so every tile, chit and piece
-has a lit face, a shaded face and a shadow cast down and to the right. And every
-tile seeds a small PRNG from its own coordinates, so two forests never have their
-trees in the same places while the board still renders identically for every
-player and on every reload.
-
-The tiles are the heavy part of the scene, so they are memoised on the terrain
-and number tokens themselves rather than on object identity — the server hands
-the client a brand new state object on every single action.
-
-### Rooms
-
-Every game lives in one `Map<code, Room>` in `server/rooms.ts`, mirrored to disk.
-The entrance lists live lobbies from `GET /api/rooms` (codes, map and counts, no
-names or seat tokens). A dropped connection keeps its seat, lobby or game; the
-**Menu** / **Leave lobby** buttons give a lobby seat up but keep a game seat, which
-the entrance then offers to resume (tokens remembered in `localStorage`). Rooms
-are dropped when the last player leaves the lobby or a week after the last person
-disconnects.
-
-## Notes
-
-- `npm run dev` starts Vite with `--host`, so the game is reachable from other
-  machines on your network — which is the point, but it does mean anyone on the
-  same Wi-Fi can open it. Drop the flag in `package.json` if you'd rather it
-  stayed on localhost.
-- Rooms are written to `data/rooms.json` (or `$ROOMS_FILE`) after every change
-  and loaded on start, so restarting the server no longer ends games: clients
-  reconnect and rejoin by token.
-- `HexType` already includes `sea` and `gold`, the board comes from a `Scenario`
-  object, and the development deck is a data table — the three hooks an
-  expansion would need. Nothing else is generalised until one is actually built.
+**Rooms.** Rooms are saved to `data/rooms.json`, or to the path in `$ROOMS_FILE`, and
+loaded again when the server starts. A room is deleted when the last player leaves
+the lobby, or a week after everyone has disconnected.
 
 ## Disclaimer
 
